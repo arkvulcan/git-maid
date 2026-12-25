@@ -1,0 +1,23 @@
+name: 女仆核验
+
+# 每次推送都重算一遍：manifest 对不对得上磁盘上的东西，有没有不该收进来的。
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: 清点收纳间（指纹 + 密钥 + 多出来的文件）
+        shell: pwsh
+        run: pwsh -NoProfile -File ./tools/maid.ps1 check
+      - name: 女仆的规矩自测（临时副本，不碰真仓库）
+        shell: pwsh
+        run: pwsh -NoProfile -File ./tests/run-tests.ps1

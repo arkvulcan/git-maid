@@ -1,0 +1,60 @@
+name: 项目委托单
+description: 把一个做完的项目交给洄汐，收进你自己的收纳间。填好后，把正文交给 DSH 里的女仆，并在会话里另告她本机文件夹位置。
+title: "[委托] "
+body:
+  - type: markdown
+    attributes:
+      value: |
+        > **这张单子不会自动触发任何东西。** 它是给 DSH（DeepSeek Harness）里的女仆看的委托记录：把正文贴进会话，再告诉她项目文件夹的本机路径，她才会 `scan`。
+        >
+        > 请先 Fork 或 `connect` 到你自己的账号下再建单；这个公开仓库里的委托单不会被维护者执行。**不要把本地绝对路径、令牌、真实邮箱或隐私写进这里。**
+  - type: input
+    id: project_title
+    attributes:
+      label: 标题
+      description: 回执与 Release 上显示的名字。
+      placeholder: 我的第一个项目
+    validations:
+      required: true
+  - type: input
+    id: slug
+    attributes:
+      label: 版本名（slug）
+      description: 小写字母、数字、点、下划线、连字符，最长 80，以字母或数字开头；同一个收纳间里不能重复。
+      placeholder: 2026-12-25-my-first-project
+    validations:
+      required: true
+  - type: textarea
+    id: notes
+    attributes:
+      label: 一句话说明（可选）
+      description: 会写进 manifest 与 Release 正文。这里的内容可能公开，别写隐私。
+      placeholder: 做完的第一版，可以公开。
+  - type: input
+    id: exclude
+    attributes:
+      label: 点名排除（可选）
+      description: 多个通配符用英文逗号分隔；不带斜杠的匹配任意一层名字，带斜杠的匹配相对路径。
+      placeholder: drafts, *.psd, 02-原始素材
+  - type: dropdown
+    id: media
+    attributes:
+      label: 原片与音频
+      description: 默认不带；带了会让仓库变大，也会公开。
+      options:
+        - 不带（默认）
+        - 带（-WithMedia）
+      default: 0
+  - type: input
+    id: sign
+    attributes:
+      label: 署名（可选）
+      description: 只换提交上的显示名；邮箱始终是你 GitHub 账号的 noreply。留空就用默认的「洄汐」。
+      placeholder: 洄汐
+  - type: checkboxes
+    id: ack
+    attributes:
+      label: 交单之前
+      options:
+        - label: 我读过 MAID.md；先让女仆 scan 给我看，我确认后她才 upload。
+          required: true

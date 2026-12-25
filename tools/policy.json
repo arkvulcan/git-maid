@@ -1,0 +1,37 @@
+{
+  "schema": 1,
+  "limits": {
+    "maxFileBytes": 52428800,
+    "warnFileBytes": 20971520,
+    "maxProjectBytes": 536870912,
+    "maxFiles": 5000
+  },
+  "denyDirNames": [
+    ".git", ".hg", ".svn",
+    "node_modules", "__pycache__", ".pytest_cache", ".mypy_cache", ".ruff_cache",
+    ".venv", "venv", "env", ".tox", ".idea", ".vscode",
+    "dist", "build", "target", ".next", ".nuxt", "coverage",
+    ".dsh", "sessions", ".dsh-im", ".ssh", ".gnupg"
+  ],
+  "denyFileNames": [
+    ".env", ".env.*", ".npmrc", ".netrc", ".pgpass", ".git-credentials",
+    "id_rsa", "id_rsa.*", "id_ed25519", "id_ed25519.*",
+    "credentials.json", "secrets.json", "secrets.*", "*.secret", "*.secrets",
+    "cookies.txt", "Thumbs.db", ".DS_Store", "desktop.ini"
+  ],
+  "denyExtensions": [
+    ".pem", ".key", ".pfx", ".p12", ".jks", ".keystore", ".kdbx",
+    ".sqlite", ".sqlite3", ".db", ".log", ".tmp", ".bak", ".har"
+  ],
+  "mediaExtensions": [
+    ".mp4", ".mkv", ".mov", ".avi", ".webm", ".flv", ".wmv", ".m4v", ".mpg", ".mpeg",
+    ".mp3", ".wav", ".m4a", ".flac", ".aac", ".ogg", ".opus", ".wma"
+  ],
+  "secretPatterns": [
+    { "name": "GitHub token", "regex": "gh[pousr]_[A-Za-z0-9]{36,}|github_pat_[A-Za-z0-9_]{60,}" },
+    { "name": "OpenAI-style key", "regex": "sk-(?:proj-|ant-)?[A-Za-z0-9_-]{32,}" },
+    { "name": "AWS access key", "regex": "AKIA[0-9A-Z]{16}" },
+    { "name": "Slack token", "regex": "xox[baprs]-[A-Za-z0-9-]{10,}" },
+    { "name": "private key block", "regex": "-----BEGIN [A-Z ]*PRIVATE KEY-----" }
+  ]
+}
