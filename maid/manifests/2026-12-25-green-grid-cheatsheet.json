@@ -1,0 +1,39 @@
+{
+  "schema": 2,
+  "slug": "2026-12-25-green-grid-cheatsheet",
+  "version": 1,
+  "tag": "2026-12-25-green-grid-cheatsheet-v1",
+  "kind": "收进",
+  "title": "GitHub 绿格子小抄",
+  "packedAt": "2026-12-25T13:28:27Z",
+  "packedBy": "洄汐",
+  "notes": "第 1 天：建表——什么算贡献。",
+  "totals": {
+    "files": 2,
+    "bytes": 7230
+  },
+  "changes": {
+    "added": 2,
+    "modified": 0,
+    "deleted": 0,
+    "addedPaths": [
+      "README.md",
+      "what-counts.md"
+    ],
+    "modifiedPaths": [],
+    "deletedPaths": []
+  },
+  "excluded": [],
+  "files": [
+    {
+      "path": "README.md",
+      "bytes": 567,
+      "sha256": "1402877c83ec79b316ab6c6f663092a6377ca1b06ddc9e449b509745eb3fb201"
+    },
+    {
+      "path": "what-counts.md",
+      "bytes": 6663,
+      "sha256": "eaca7478f0bbcc966baf47dd0917ce3f3ba26d77b61a11a26dfa9bdb7a304110"
+    }
+  ]
+}
