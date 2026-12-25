@@ -99,6 +99,11 @@ try {
     Assert-True (($mf.files | Where-Object { $_.path -eq 'notes.md' }).sha256 -eq (Get-FileHash -LiteralPath (Join-Path $pd 'notes.md') -Algorithm SHA256).Hash.ToLowerInvariant()) 'manifest 的 SHA-256 对得上'
     $shaText = Get-Content -Raw -LiteralPath (Join-Path $script:workRepo 'maid/manifests/2026-12-25-hello.sha256') -Encoding utf8
     Assert-True ($shaText -match 'notes\.md') '.sha256 里有 notes.md'
+    Assert-True ([int]$mf.version -eq 1) 'manifest 记了第 1 版'
+    Assert-True ($mf.tag -eq '2026-12-25-hello-v1') 'manifest 记了 v1 的 tag'
+    Assert-True ($mf.kind -eq '收进') 'manifest 记了收进'
+    Assert-True ([int]$mf.changes.added -eq 2 -and [int]$mf.changes.modified -eq 0 -and [int]$mf.changes.deleted -eq 0) '首版改动 = 全部新增'
+    Assert-True ($up.Text -match '2026-12-25-hello-v1') '回执写明版本 tag'
 
     $subj = Git-At $script:workRepo @('log', '-1', '--format=%s')
     Assert-True ($subj.Text -eq '收进：测试 · 你好') "提交信息是中文标题（$($subj.Text)）"
@@ -108,12 +113,12 @@ try {
     $ae = Git-At $script:workRepo @('log', '-1', '--format=%ae')
     Assert-True ($ae.Text -eq 'test@example.invalid') '邮箱仍是配置的 GitHub 邮箱'
     $tags = Git-At $script:workRepo @('tag', '-l')
-    Assert-True ($tags.Text -match '2026-12-25-hello') '打了同名 tag'
+    Assert-True ($tags.Text -match '2026-12-25-hello-v1') '打了 v1 tag'
     $ahead = Git-At $script:workRepo @('rev-parse', 'HEAD')
     $remoteHead = Git-At $script:bare @('rev-parse', 'main')
     Assert-True ($ahead.Text -eq $remoteHead.Text) '提交已推到远端'
     $remoteTags = Git-At $script:bare @('tag', '-l')
-    Assert-True ($remoteTags.Text -match '2026-12-25-hello') 'tag 也推到了远端'
+    Assert-True ($remoteTags.Text -match '2026-12-25-hello-v1') 'v1 tag 也推到了远端'
     $readme = Get-Content -Raw -LiteralPath (Join-Path $script:workRepo 'README.md') -Encoding utf8
     Assert-True ($readme -match '2026-12-25-hello') 'README 目录出现新项目'
     Assert-True ($readme -match '还空着' -eq $false) 'README 空占位行被替掉'
@@ -126,10 +131,18 @@ try {
     $lst = Run-Maid @('list')
     Assert-True ($lst.Text -match '测试 · 你好') 'list 列出项目'
 
-    Write-Host "== 情景二：同名再收一次会被挡 =="
+    Write-Host "== 情景二：同一 slug 一模一样再交，被拒且不出提交 =="
+    $preDupHead = (Git-At $script:workRepo @('rev-parse', 'HEAD')).Text
+    $preDupCount = (Git-At $script:workRepo @('rev-list', '--count', 'HEAD')).Text
+    $preDupTags = (Git-At $script:workRepo @('tag', '-l')).Text
     $dup = Run-Maid @('upload', $fx, '-Slug', '2026-12-25-hello', '-Title', '重了', '-Exclude', '03-内容采集', '-SkipRelease')
-    Assert-True ($dup.Code -ne 0) '同名 slug 被挡'
-    Assert-True ($dup.Text -match '已经收过') '说清了为什么'
+    Assert-True ($dup.Code -ne 0) '同 slug 无改动被拒'
+    Assert-True ($dup.Text -match '一模一样|没有真实改动') '说清没有真实改动'
+    Assert-True ((Git-At $script:workRepo @('rev-parse', 'HEAD')).Text -eq $preDupHead) '没有新提交（HEAD 不动）'
+    Assert-True ((Git-At $script:workRepo @('rev-list', '--count', 'HEAD')).Text -eq $preDupCount) '提交数不变'
+    Assert-True ((Git-At $script:workRepo @('tag', '-l')).Text -eq $preDupTags) '没有多出新 tag'
+    $st = Git-At $script:workRepo @('status', '--porcelain')
+    Assert-True ($st.Text -eq '') '被拒后工作树干净'
 
     Write-Host "== 情景三：文件被动过，check 会叫 =="
     $notesPath = Join-Path $pd 'notes.md'
@@ -199,7 +212,99 @@ try {
     $lst2 = Run-Maid @('list')
     Assert-True (($lst2.Text -match '带原片') -and ($lst2.Text -match '测试 · 你好')) 'list 显示两个项目'
 
-    Write-Host "== 情景八：换一台 core.autocrlf=true 的机器克隆，指纹仍然对得上 =="
+    Write-Host "== 情景八：同一 slug 续收成 v2（修改 / 新增 / 删除）=="
+    [IO.File]::WriteAllText((Join-Path $fx 'notes.md'), "# 你好 v2`n`n续收带一行新内容。`n", [Text.UTF8Encoding]::new($false))
+    [IO.File]::WriteAllText((Join-Path $fx 'sub/new.md'), "new in v2`n", [Text.UTF8Encoding]::new($false))
+    Remove-Item -LiteralPath (Join-Path $fx 'sub/data.txt') -Force
+    $v2 = Run-Maid @('upload', $fx, '-Slug', '2026-12-25-hello', '-Exclude', '03-内容采集', '-SkipRelease')
+    Assert-True ($v2.Code -eq 0) "续收 v2 退出码 0：$($v2.Code)"
+    if ($v2.Code -ne 0) { Write-Host $v2.Text }
+    Assert-True ($v2.Text -match '续收') '回执写明续收'
+    Assert-True ($v2.Text -match '2026-12-25-hello-v2') '回执写明 v2 tag'
+    Assert-True ($v2.Text -match '新增 1') '回执列新增 1'
+    Assert-True ($v2.Text -match '修改 1') '回执列修改 1'
+    Assert-True ($v2.Text -match '删除 1') '回执列删除 1'
+    $mf2 = Get-Content -Raw -LiteralPath (Join-Path $script:workRepo 'maid/manifests/2026-12-25-hello.json') -Encoding utf8 | ConvertFrom-Json
+    Assert-True ([int]$mf2.version -eq 2) 'manifest 版本号 2'
+    Assert-True ($mf2.tag -eq '2026-12-25-hello-v2') 'manifest 记了 v2 的 tag'
+    Assert-True ($mf2.kind -eq '续收') 'manifest 记了续收'
+    Assert-True ($mf2.title -eq '测试 · 你好') '没传 Title 沿用上一版标题'
+    Assert-True ($mf2.notes -eq '第一件') '没传 Notes 沿用上一版说明'
+    Assert-True ([int]$mf2.changes.added -eq 1 -and [int]$mf2.changes.modified -eq 1 -and [int]$mf2.changes.deleted -eq 1) 'manifest 改动计数 1 / 1 / 1'
+    Assert-True ((@($mf2.changes.addedPaths) -join ',') -eq 'sub/new.md') 'manifest 记了新增路径'
+    Assert-True ((@($mf2.changes.modifiedPaths) -join ',') -eq 'notes.md') 'manifest 记了修改路径'
+    Assert-True ((@($mf2.changes.deletedPaths) -join ',') -eq 'sub/data.txt') 'manifest 记了删除路径'
+    Assert-True ([int]$mf2.totals.files -eq 2) 'v2 文件数 2'
+    Assert-True (Test-Path -LiteralPath (Join-Path $pd 'sub/new.md')) '新文件进了最新快照'
+    Assert-True (-not (Test-Path -LiteralPath (Join-Path $pd 'sub/data.txt'))) '源里没了的文件从最新快照移除'
+    Assert-True ((Get-Content -Raw -LiteralPath (Join-Path $pd 'notes.md') -Encoding utf8) -match '你好 v2') '改过的文件被覆盖'
+    $sha2 = Get-Content -Raw -LiteralPath (Join-Path $script:workRepo 'maid/manifests/2026-12-25-hello.sha256') -Encoding utf8
+    Assert-True (($sha2 -match 'sub/new\.md') -and ($sha2 -notmatch 'sub/data\.txt')) '.sha256 跟着换成 v2'
+    $subj2 = Git-At $script:workRepo @('log', '-1', '--format=%s')
+    Assert-True ($subj2.Text -eq '续收：测试 · 你好') "续收提交标题（$($subj2.Text)）"
+    $body2 = Git-At $script:workRepo @('log', '-1', '--format=%b')
+    Assert-True (($body2.Text -match '新增 1') -and ($body2.Text -match '修改 1') -and ($body2.Text -match '删除 1')) '提交正文列明增改删数量'
+    Assert-True ($body2.Text -match '2026-12-25-hello-v2') '提交正文写版本 tag'
+    $anV2 = Git-At $script:workRepo @('log', '-1', '--format=%an')
+    Assert-True ($anV2.Text -eq '洄汐') 'v2 默认署名仍是洄汐'
+    $tags2 = Git-At $script:workRepo @('tag', '-l')
+    Assert-True (($tags2.Text -match '2026-12-25-hello-v1') -and ($tags2.Text -match '2026-12-25-hello-v2')) 'v1 与 v2 tag 都在'
+    $oldData = Git-At $script:workRepo @('show', '2026-12-25-hello-v1:projects/2026-12-25-hello/sub/data.txt')
+    Assert-True ($oldData.Code -eq 0 -and $oldData.Text -eq 'data') '旧版还在 v1 的历史里'
+    $remoteTags2 = Git-At $script:bare @('tag', '-l')
+    Assert-True ($remoteTags2.Text -match '2026-12-25-hello-v2') 'v2 tag 也推到了远端'
+    $readmeV2 = Get-Content -Raw -LiteralPath (Join-Path $script:workRepo 'README.md') -Encoding utf8
+    Assert-True ($readmeV2 -match '2026-12-25-hello-v2') 'README 目录更新到 v2 tag'
+    Assert-True (([regex]::Matches($readmeV2, 'projects/2026-12-25-hello/')).Count -eq 1) 'README 里同一项目仍只有一行'
+    $chkV2 = Run-Maid @('check')
+    Assert-True ($chkV2.Code -eq 0) '续收后 check 通过'
+    $lstV2 = Run-Maid @('list')
+    Assert-True ($lstV2.Text -match 'v2') 'list 显示 v2'
+
+    Write-Host "== 情景九：续收 v3 可换 Title / Notes / Sign，也能改 Exclude / WithMedia =="
+    $v3 = Run-Maid @('upload', $fx, '-Slug', '2026-12-25-hello', '-Title', '带原片版', '-Notes', 'v3 的说明', '-Sign', '续收署名', '-WithMedia', '-SkipRelease')
+    Assert-True ($v3.Code -eq 0) "续收 v3 退出码 0：$($v3.Code)"
+    if ($v3.Code -ne 0) { Write-Host $v3.Text }
+    $mf3 = Get-Content -Raw -LiteralPath (Join-Path $script:workRepo 'maid/manifests/2026-12-25-hello.json') -Encoding utf8 | ConvertFrom-Json
+    Assert-True ([int]$mf3.version -eq 3 -and $mf3.tag -eq '2026-12-25-hello-v3') 'manifest 版本号 3 + tag'
+    Assert-True ($mf3.title -eq '带原片版' -and $mf3.notes -eq 'v3 的说明') '传了 Title / Notes 就用新的'
+    Assert-True ([int]$mf3.changes.added -eq 2 -and [int]$mf3.changes.modified -eq 0 -and [int]$mf3.changes.deleted -eq 0) 'v3 改动：新增 2'
+    Assert-True (Test-Path -LiteralPath (Join-Path $pd 'clip.mp4')) 'WithMedia 这次打开后原片收进来'
+    Assert-True (Test-Path -LiteralPath (Join-Path $pd '03-内容采集/raw.md')) '这次没传 -Exclude，点名的目录收进来'
+    $an3 = Git-At $script:workRepo @('log', '-1', '--format=%an')
+    Assert-True ($an3.Text -eq '续收署名') '续收可换署名'
+    $ae3 = Git-At $script:workRepo @('log', '-1', '--format=%ae')
+    Assert-True ($ae3.Text -eq 'test@example.invalid') '续收换署名后邮箱不变'
+    Assert-True ($v3.Text -match '署名 续收署名') '回执里写明这次的署名'
+    $readmeV3 = Get-Content -Raw -LiteralPath (Join-Path $script:workRepo 'README.md') -Encoding utf8
+    Assert-True (($readmeV3 -match 'v3') -and ($readmeV3 -match '带原片版')) 'README 目录换成新标题与 v3'
+    $chkV3 = Run-Maid @('check')
+    Assert-True ($chkV3.Code -eq 0) '续收到 v3 后 check 通过'
+
+    Write-Host "== 情景十：续收中途出错要回滚，不留半成品 =="
+    $readmePath = Join-Path $script:workRepo 'README.md'
+    $readmeBefore = [IO.File]::ReadAllText($readmePath)
+    $shaBefore = [IO.File]::ReadAllText((Join-Path $script:workRepo 'maid/manifests/2026-12-25-hello.sha256'))
+    $notesV3 = [IO.File]::ReadAllText((Join-Path $pd 'notes.md'))
+    $preFailHead = (Git-At $script:workRepo @('rev-parse', 'HEAD')).Text
+    [IO.File]::WriteAllText($readmePath, ($readmeBefore -replace '<!-- MAID:INDEX:END -->', '<!-- MAID:INDEX:BROKEN -->'), [Text.UTF8Encoding]::new($false))
+    [IO.File]::WriteAllText((Join-Path $fx 'notes.md'), "# 这次会失败`n", [Text.UTF8Encoding]::new($false))
+    $failUp = Run-Maid @('upload', $fx, '-Slug', '2026-12-25-hello', '-SkipRelease')
+    Assert-True ($failUp.Code -ne 0) '中途出错时 upload 失败'
+    Assert-True ($failUp.Text -match '已撤掉') '回执式地说清已经回滚'
+    Assert-True ((Git-At $script:workRepo @('rev-parse', 'HEAD')).Text -eq $preFailHead) '失败后没有多出提交'
+    Assert-True ((Get-Content -Raw -LiteralPath (Join-Path $pd 'notes.md') -Encoding utf8) -eq $notesV3) '失败后最新快照回到 v3'
+    Assert-True (Test-Path -LiteralPath (Join-Path $pd 'clip.mp4') -PathType Leaf) 'v3 收进来的文件还在'
+    $mfAfterFail = Get-Content -Raw -LiteralPath (Join-Path $script:workRepo 'maid/manifests/2026-12-25-hello.json') -Encoding utf8 | ConvertFrom-Json
+    Assert-True ([int]$mfAfterFail.version -eq 3) '失败后 manifest 仍是 v3'
+    Assert-True ([IO.File]::ReadAllText((Join-Path $script:workRepo 'maid/manifests/2026-12-25-hello.sha256')) -eq $shaBefore) '失败后 .sha256 仍是 v3'
+    [IO.File]::WriteAllText($readmePath, $readmeBefore, [Text.UTF8Encoding]::new($false))
+    $stAfterFail = Git-At $script:workRepo @('status', '--porcelain')
+    Assert-True ($stAfterFail.Text -eq '') '把 README 还原后工作树干净'
+    $chkAfterFail = Run-Maid @('check')
+    Assert-True ($chkAfterFail.Code -eq 0) '回滚后 check 通过'
+
+    Write-Host "== 情景十一：换一台 core.autocrlf=true 的机器克隆，指纹仍然对得上 =="
     $cloneDir = Join-Path $script:tmpRoot 'clone-check'
     $null = Git-At $script:tmpRoot @('clone', '-q', '--branch', 'main', '--config', 'core.autocrlf=true', $script:bare, $cloneDir)
     $cloneOut = & pwsh -NoProfile -File (Join-Path $cloneDir 'tools/maid.ps1') check 2>&1

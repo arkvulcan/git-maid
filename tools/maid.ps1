@@ -4,9 +4,9 @@
   -----------------------------------------
   wake     醒来：自检 git / 仓库 / 钥匙 / 远端
   scan     只看一眼：会收什么、略过什么、拦下什么（不落盘）
-  upload   收进一个项目：清点 → 复制 → 记指纹 → 提交 → 打 tag → 推送 → Release → 回执
+  upload   收进 / 续收一个项目：清点 → 复制 → 记指纹 → 提交 → 打 tag → 推送 → Release → 回执
   push     单独重试推送
-  release  单独补发某个版本的 Release（可重复执行）
+  release  单独补发最新版的 Release（可重复执行）
   check    核对收纳间里每一件东西是否还和指纹对得上（CI 也跑这条）
   list     列出已收进来的项目
   connect  第一次接上 GitHub：开张 → 建库（或复用）→ 配 remote / 署名 → 提交 → 推送
@@ -31,6 +31,10 @@ param(
     [string]$RepoName = 'git-maid',
     [switch]$Public
 )
+
+# 记下 Title / Notes 是不是主人这次明确给的：续收时没给就沿用上一版。
+$script:TitleGiven = $PSBoundParameters.ContainsKey('Title')
+$script:NotesGiven = $PSBoundParameters.ContainsKey('Notes')
 
 Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
@@ -260,13 +264,16 @@ function Update-ReadmeIndex {
     $manifests = @(Get-ManifestFiles | Sort-Object { [string]$_.packedAt } -Descending)
     $lines = [System.Collections.Generic.List[string]]::new()
     $lines.Add($startTag)
-    $lines.Add('| 收进日期 | 项目 | 文件 | 大小 | 版本 |')
+    $lines.Add('| 最近收进 | 项目 | 文件 | 大小 | 版本 |')
     $lines.Add('|---|---|---:|---:|---|')
     if ($manifests.Count -eq 0) { $lines.Add('| — | *收纳间还空着，等第一件东西。* | — | — | — |') }
     foreach ($m in $manifests) {
         $date = ([string]$m.packedAt).Substring(0, 10)
         $t = ([string]$m.title).Replace('|', '\|').Replace('[', '\[').Replace(']', '\]')
-        $lines.Add("| $date | [$t](projects/$($m.slug)/) | $($m.totals.files) | $(Format-Size ([long]$m.totals.bytes)) | ``$($m.slug)`` |")
+        $mv = 1
+        if ($m.PSObject.Properties.Name -contains 'version' -and $null -ne $m.version) { $mv = [int]$m.version }
+        $mt = if ($m.PSObject.Properties.Name -contains 'tag' -and $m.tag) { [string]$m.tag } else { "$($m.slug)-v$mv" }
+        $lines.Add("| $date | [$t](projects/$($m.slug)/) | $($m.totals.files) | $(Format-Size ([long]$m.totals.bytes)) | v$mv · ``$mt`` |")
     }
     $lines.Add($endTag)
     $new = $text.Substring(0, $s) + ($lines -join "`n") + $text.Substring($e + $endTag.Length)
@@ -357,10 +364,17 @@ function Get-RemoteCoords {
 
 function New-ReleaseNotes($Manifest) {
     $m = $Manifest
+    $ver = 1
+    if ($m.PSObject.Properties.Name -contains 'version' -and $null -ne $m.version) { $ver = [int]$m.version }
+    $kind = if ($m.PSObject.Properties.Name -contains 'kind' -and $m.kind) { [string]$m.kind } else { '收进' }
+    $tag = if ($m.PSObject.Properties.Name -contains 'tag' -and $m.tag) { [string]$m.tag } else { "$($m.slug)-v$ver" }
     $lines = @()
-    $lines += "**收进：$($m.title)**"
+    $lines += "**${kind}：$($m.title)（第 $ver 版）**"
     $lines += ""
-    $lines += "- 版本：``$($m.slug)``"
+    $lines += "- 版本：``$tag``（第 $ver 版）"
+    if ($m.PSObject.Properties.Name -contains 'changes' -and $null -ne $m.changes) {
+        $lines += "- 改动：新增 $($m.changes.added) · 修改 $($m.changes.modified) · 删除 $($m.changes.deleted)"
+    }
     $lines += "- 清点：$($m.totals.files) 个文件 · $(Format-Size ([long]$m.totals.bytes))"
     $lines += "- 时间：$($m.packedAt)（UTC）"
     $ex = @($m.excluded)
@@ -371,7 +385,7 @@ function New-ReleaseNotes($Manifest) {
     if ($m.notes) { $lines += ""; $lines += [string]$m.notes }
     $lines += ""
     $lines += "指纹与完整清单：``maid/manifests/$($m.slug).json``"
-    $lines += "附件 ``$($m.slug).zip`` 是这一版收纳内容的全部文件。"
+    $lines += "附件 ``$tag.zip`` 是这一版（第 $ver 版）收纳内容的全部文件。"
     return ($lines -join "`n")
 }
 
@@ -381,6 +395,10 @@ function Publish-Release {
     $manifestPath = Join-Path $script:RepoRoot "maid/manifests/$ReleaseSlug.json"
     if (-not (Test-Path -LiteralPath $manifestPath)) { return [pscustomobject]@{ Ok = $false; Message = "没有这个版本：$ReleaseSlug" } }
     $m = Get-Content -Raw -LiteralPath $manifestPath -Encoding utf8 | ConvertFrom-Json
+    $ver = 1
+    if ($m.PSObject.Properties.Name -contains 'version' -and $null -ne $m.version) { $ver = [int]$m.version }
+    $kind = if ($m.PSObject.Properties.Name -contains 'kind' -and $m.kind) { [string]$m.kind } else { '收进' }
+    $tag = if ($m.PSObject.Properties.Name -contains 'tag' -and $m.tag) { [string]$m.tag } else { "$ReleaseSlug-v$ver" }
     $tokenInfo = Get-GitHubTokenInfo
     if (-not $tokenInfo) { return [pscustomobject]@{ Ok = $false; Message = '没有 GitHub 钥匙（先 git credential-manager github login --device）' } }
     $coords = Get-RemoteCoords
@@ -389,8 +407,8 @@ function Publish-Release {
     $release = $null
     $created = $false
     $body = [ordered]@{
-        tag_name   = $ReleaseSlug
-        name       = "收进：$($m.title)"
+        tag_name   = $tag
+        name       = "${kind}：$($m.title) · v$ver"
         body       = (New-ReleaseNotes -Manifest $m)
         draft      = $false
         prerelease = $false
@@ -401,17 +419,17 @@ function Publish-Release {
     } catch {
         $e0 = Get-GitHubErrorInfo $_
         try {
-            $release = Invoke-GitHubApi -Method GET -Uri "$apiBase/releases/tags/$([uri]::EscapeDataString($ReleaseSlug))" -Token $tokenInfo.Token
+            $release = Invoke-GitHubApi -Method GET -Uri "$apiBase/releases/tags/$([uri]::EscapeDataString($tag))" -Token $tokenInfo.Token
         } catch {
             return [pscustomobject]@{ Ok = $false; Message = "建 Release 失败：$($e0.Message)" }
         }
     }
     Write-Host "  Release：$($release.html_url)"
     $projectDir = Join-Path $script:RepoRoot "projects/$ReleaseSlug"
-    $zip = Join-Path ([System.IO.Path]::GetTempPath()) ("huixi-git-maid-$ReleaseSlug-" + [guid]::NewGuid().ToString('N') + '.zip')
+    $zip = Join-Path ([System.IO.Path]::GetTempPath()) ("huixi-git-maid-$tag-" + [guid]::NewGuid().ToString('N') + '.zip')
     try {
         [System.IO.Compression.ZipFile]::CreateFromDirectory($projectDir, $zip, [System.IO.Compression.CompressionLevel]::Optimal, $false)
-        $assetName = "$ReleaseSlug.zip"
+        $assetName = "$tag.zip"
         $have = @(@($release.assets) | Where-Object { $null -ne $_ -and $_.name -eq $assetName })
         if ($have.Count -gt 0) {
             Write-Host "  附件已在：$assetName"
@@ -514,33 +532,92 @@ function Invoke-Upload {
     }
     $nameSlug = $nameSlug.Trim().ToLowerInvariant()
     if ($nameSlug -notmatch '^[a-z0-9][a-z0-9._-]{0,79}$') { Fail 'slug 只能用小写字母、数字、点、下划线、连字符，最长 80，且以字母或数字开头' }
-    $nameTitle = if ([string]::IsNullOrWhiteSpace($Title)) { $leaf } else { $Title.Trim() }
-    $nameTitle = $nameTitle -replace '[\r\n]+', ' '
-    $nameNotes = ([string]$Notes).Trim()
     $signName = ([string]$Sign).Trim()
     if ([string]::IsNullOrWhiteSpace($signName) -or $signName -match '[\r\n<>]') { Fail '署名不能为空，也不能带换行或尖括号' }
     $projectRel = "projects/$nameSlug"
     $projectDir = Join-Path $script:RepoRoot $projectRel
-    if (Test-Path -LiteralPath $projectDir) { Fail "「$nameSlug」已经收过了；要发新版就换一个新 slug。" }
     $manifestJsonRel = "maid/manifests/$nameSlug.json"
     $manifestShaRel = "maid/manifests/$nameSlug.sha256"
     $manifestJsonFull = Join-Path $script:RepoRoot $manifestJsonRel
     $manifestShaFull = Join-Path $script:RepoRoot $manifestShaRel
 
+    # 同一个 slug 的第 1 次是「收进」v1；之后每次有真实改动就是「续收」v2、v3……
+    $prevManifest = $null
+    $prevVersion = 0
+    if (Test-Path -LiteralPath $manifestJsonFull -PathType Leaf) {
+        try { $prevManifest = Get-Content -Raw -LiteralPath $manifestJsonFull -Encoding utf8 | ConvertFrom-Json }
+        catch { Fail "旧的 manifest 读不出来：$($_.Exception.Message)" }
+        if ($null -eq $prevManifest) { Fail '旧的 manifest 是空的；先跑 check 查清楚。' }
+        $prevVersion = if ($prevManifest.PSObject.Properties.Name -contains 'version' -and $null -ne $prevManifest.version) { [int]$prevManifest.version } else { 1 }
+    }
+    if ($prevManifest) {
+        if (-not (Test-Path -LiteralPath $projectDir -PathType Container)) { Fail "「$nameSlug」的 manifest 在，但 $projectRel 不在；先跑 check 查清楚。" }
+    } elseif (Test-Path -LiteralPath $projectDir) {
+        Fail "$projectRel 已经存在，但没有 manifest；先跑 check 查清楚，我不在来历不明的东西上续收。"
+    }
+    $version = $prevVersion + 1
+    $kind = if ($prevManifest) { '续收' } else { '收进' }
+    $tag = "$nameSlug-v$version"
+
+    # Title / Notes：这次没给就沿用上一版（首版沿用文件夹名 / 空说明）。
+    if ($script:TitleGiven -and -not [string]::IsNullOrWhiteSpace($Title)) { $nameTitle = $Title.Trim() }
+    elseif ($prevManifest) { $nameTitle = [string]$prevManifest.title }
+    else { $nameTitle = $leaf }
+    $nameTitle = $nameTitle -replace '[\r\n]+', ' '
+    if ($script:NotesGiven) { $nameNotes = ([string]$Notes).Trim() }
+    elseif ($prevManifest -and $prevManifest.PSObject.Properties.Name -contains 'notes') { $nameNotes = [string]$prevManifest.notes }
+    else { $nameNotes = '' }
+
     Write-Host ""
-    Write-Host "  洄汐 · 清点「$nameTitle」"
+    $verNote = if ($prevManifest) { "（续收 · 第 $version 版）" } else { '' }
+    Write-Host "  洄汐 · 清点「$nameTitle」$verNote"
     $scan = Get-ProjectScan -SourceDir $src -ExtraPatterns $Exclude -IncludeMedia ([bool]$WithMedia)
     Show-ScanResult -Scan $scan
     if (@($scan.Violations).Count -gt 0) { Write-Host ""; Fail '清点没过，什么都没动。把上面拦下的东西处理掉再叫我。' }
 
+    # 和上一版逐个文件比：新增 / 修改 / 删除
+    $prevHashes = [System.Collections.Generic.Dictionary[string, string]]::new([System.StringComparer]::Ordinal)
+    if ($prevManifest) { foreach ($pf in @($prevManifest.files)) { $prevHashes[[string]$pf.path] = [string]$pf.sha256 } }
+    $newSet = [System.Collections.Generic.HashSet[string]]::new([System.StringComparer]::Ordinal)
+    $added = [System.Collections.Generic.List[string]]::new()
+    $modified = [System.Collections.Generic.List[string]]::new()
+    $deleted = [System.Collections.Generic.List[string]]::new()
+    foreach ($entry in @($scan.Included)) {
+        $rel = [string]$entry.path
+        $null = $newSet.Add($rel)
+        if (-not $prevHashes.ContainsKey($rel)) { $added.Add($rel); continue }
+        if ([string]$prevHashes[$rel] -ne [string]$entry.sha256) { $modified.Add($rel) }
+    }
+    foreach ($rel in @($prevHashes.Keys)) { if (-not $newSet.Contains($rel)) { $deleted.Add($rel) } }
+    $added = @($added | Sort-Object)
+    $modified = @($modified | Sort-Object)
+    $deleted = @($deleted | Sort-Object)
+    $changeTotal = $added.Count + $modified.Count + $deleted.Count
+    if ($prevManifest -and $changeTotal -eq 0) {
+        Fail "和上一版一模一样（新增 0 · 修改 0 · 删除 0）；没有真实改动，这次不收，也不会产生提交。"
+    }
+
     $now = [DateTimeOffset]::UtcNow
     $files = [System.Collections.Generic.List[object]]::new()
     $head = ''
+    $stageDir = Join-Path ([System.IO.Path]::GetTempPath()) ("huixi-git-maid-stage-" + [guid]::NewGuid().ToString('N'))
+    $backupDir = Join-Path ([System.IO.Path]::GetTempPath()) ("huixi-git-maid-backup-" + [guid]::NewGuid().ToString('N'))
+    $readmeFull = Join-Path $script:RepoRoot 'README.md'
+    $prevReadme = Get-Content -Raw -LiteralPath $readmeFull -Encoding utf8
+    $prevManifestJson = if (Test-Path -LiteralPath $manifestJsonFull) { Get-Content -Raw -LiteralPath $manifestJsonFull -Encoding utf8 } else { $null }
+    $prevManifestSha = if (Test-Path -LiteralPath $manifestShaFull) { Get-Content -Raw -LiteralPath $manifestShaFull -Encoding utf8 } else { $null }
+    $prevHeadResult = Get-Git -GitArgs @('rev-parse', '--verify', 'HEAD')
+    $prevHead = if ($prevHeadResult.Code -eq 0 -and @($prevHeadResult.Output).Count -gt 0) { [string]$prevHeadResult.Output[0] } else { '' }
+    $commitMade = $false
+    $touched = $false
+    $errMsg = ''
     try {
-        $null = New-Item -ItemType Directory -Path $projectDir -Force
-        $null = New-Item -ItemType Directory -Path (Split-Path -Parent $manifestJsonFull) -Force
+        if ((Get-Git -GitArgs @('rev-parse', '-q', '--verify', "refs/tags/$tag")).Code -eq 0) { throw "tag $tag 已经存在；账和 tag 对不上，先查清楚再来续收。" }
+
+        # 1) 先在临时目录里搭好新快照，逐个复核字节与哈希
+        $null = New-Item -ItemType Directory -Path $stageDir -Force
         foreach ($entry in @($scan.Included)) {
-            $dest = Join-Path $projectDir $entry.path
+            $dest = Join-Path $stageDir $entry.path
             $parent = Split-Path -Parent $dest
             if ($parent -and -not (Test-Path -LiteralPath $parent)) { $null = New-Item -ItemType Directory -Path $parent -Force }
             Copy-Item -LiteralPath $entry.fullName -Destination $dest -Force
@@ -551,36 +628,88 @@ function Invoke-Upload {
             }
             $files.Add([pscustomobject][ordered]@{ path = [string]$entry.path; bytes = [long]$entry.bytes; sha256 = [string]$copiedHash })
         }
+
+        # 2) 新的 manifest（带 version / tag / kind / changes）与 .sha256
         $manifest = [ordered]@{
-            schema   = 1
+            schema   = 2
             slug     = $nameSlug
+            version  = $version
+            tag      = $tag
+            kind     = $kind
             title    = $nameTitle
             packedAt = $now.ToString('yyyy-MM-ddTHH:mm:ssZ', $script:Inv)
             packedBy = '洄汐'
             notes    = $nameNotes
             totals   = [ordered]@{ files = $files.Count; bytes = [long]$scan.TotalBytes }
+            changes  = [ordered]@{
+                added         = $added.Count
+                modified      = $modified.Count
+                deleted       = $deleted.Count
+                addedPaths    = @($added)
+                modifiedPaths = @($modified)
+                deletedPaths  = @($deleted)
+            }
             excluded = @(@($scan.Excluded) | ForEach-Object { [ordered]@{ path = [string]$_.path; reason = [string]$_.reason } })
             files    = @($files)
         }
-        [System.IO.File]::WriteAllText($manifestJsonFull, (($manifest | ConvertTo-Json -Depth 8) + "`n"), $script:Utf8)
+        $manifestJsonText = ($manifest | ConvertTo-Json -Depth 10) + "`n"
         $shaLines = @($files | ForEach-Object { "$($_.sha256)  $($_.path)" })
-        [System.IO.File]::WriteAllText($manifestShaFull, (($shaLines -join "`n") + "`n"), $script:Utf8)
+        $manifestShaText = ($shaLines -join "`n") + "`n"
+
+        # 3) 旧的快照先备份（仅续收时存在）；之后任何一步失败都能原样放回
+        if (Test-Path -LiteralPath $projectDir) { Copy-Item -LiteralPath $projectDir -Destination $backupDir -Recurse -Force }
+        $touched = $true
+
+        # 4) 换上新快照：旧版仍在 git 历史与旧 tag 里
+        if (Test-Path -LiteralPath $projectDir) { Remove-Item -LiteralPath $projectDir -Recurse -Force }
+        $null = New-Item -ItemType Directory -Path (Split-Path -Parent $projectDir) -Force
+        Move-Item -LiteralPath $stageDir -Destination $projectDir
+        $null = New-Item -ItemType Directory -Path (Split-Path -Parent $manifestJsonFull) -Force
+        [System.IO.File]::WriteAllText($manifestJsonFull, $manifestJsonText, $script:Utf8)
+        [System.IO.File]::WriteAllText($manifestShaFull, $manifestShaText, $script:Utf8)
         Update-ReadmeIndex
         Invoke-Git -GitArgs @('add', '--', $projectRel, $manifestJsonRel, $manifestShaRel, 'README.md') -Quiet
-        Invoke-Git -GitArgs @('-c', "user.name=$signName", 'commit', '-m', "收进：$nameTitle", '-m', "$nameSlug · $($files.Count) 个文件 · $(Format-Size ([long]$scan.TotalBytes))") -Quiet
+        $commitBody = "版本 $tag（第 $version 版）· 新增 $($added.Count) · 修改 $($modified.Count) · 删除 $($deleted.Count) · $($files.Count) 个文件 · $(Format-Size ([long]$scan.TotalBytes))"
+        Invoke-Git -GitArgs @('-c', "user.name=$signName", 'commit', '-m', "${kind}：$nameTitle", '-m', $commitBody) -Quiet
+        $commitMade = $true
         $head = [string](Get-Git -GitArgs @('rev-parse', '--short', 'HEAD')).Output[0]
-        Invoke-Git -GitArgs @('-c', "user.name=$signName", 'tag', '-a', $nameSlug, '-m', "收进：$nameTitle") -Quiet
+        Invoke-Git -GitArgs @('-c', "user.name=$signName", 'tag', '-a', $tag, '-m', "${kind}：$nameTitle（第 $version 版）") -Quiet
+        $commitMade = $false
     } catch {
-        $msg = $_.Exception.Message
-        if (Test-Path -LiteralPath $projectDir) { Remove-Item -LiteralPath $projectDir -Recurse -Force }
-        foreach ($f in @($manifestJsonFull, $manifestShaFull)) { if (Test-Path -LiteralPath $f) { Remove-Item -LiteralPath $f -Force } }
-        $null = & git -C $script:RepoRoot reset -q -- $projectRel $manifestJsonRel $manifestShaRel README.md 2>$null
-        try { Update-ReadmeIndex } catch { }
-        Fail "打包时出错，已撤掉这次的东西：$msg"
+        $errMsg = $_.Exception.Message
+        if ($touched -or $commitMade) {
+            try {
+                if ($commitMade) {
+                    if ($prevHead) { $null = & git -C $script:RepoRoot reset -q --soft $prevHead 2>$null }
+                    else { $null = & git -C $script:RepoRoot update-ref -d HEAD 2>$null }
+                    $commitMade = $false
+                }
+                if (Test-Path -LiteralPath $projectDir) { Remove-Item -LiteralPath $projectDir -Recurse -Force }
+                if (Test-Path -LiteralPath $backupDir) { Move-Item -LiteralPath $backupDir -Destination $projectDir }
+                if ($null -ne $prevManifestJson) { [System.IO.File]::WriteAllText($manifestJsonFull, $prevManifestJson, $script:Utf8) }
+                elseif (Test-Path -LiteralPath $manifestJsonFull) { Remove-Item -LiteralPath $manifestJsonFull -Force }
+                if ($null -ne $prevManifestSha) { [System.IO.File]::WriteAllText($manifestShaFull, $prevManifestSha, $script:Utf8) }
+                elseif (Test-Path -LiteralPath $manifestShaFull) { Remove-Item -LiteralPath $manifestShaFull -Force }
+                [System.IO.File]::WriteAllText($readmeFull, $prevReadme, $script:Utf8)
+                if ($prevHead) { $null = & git -C $script:RepoRoot reset -q -- $projectRel $manifestJsonRel $manifestShaRel README.md 2>$null }
+                else { $null = & git -C $script:RepoRoot read-tree --empty 2>$null }
+            } catch {
+                Write-Host "  ! 回滚时又出错，请人工检查：$($_.Exception.Message)" -ForegroundColor Yellow
+            }
+        }
+        foreach ($tmp in @($stageDir, $backupDir)) {
+            if ($tmp -and (Test-Path -LiteralPath $tmp)) { Remove-Item -LiteralPath $tmp -Recurse -Force -ErrorAction SilentlyContinue }
+        }
+        Fail "打包时出错，已撤掉这次的东西：$errMsg"
+    } finally {
+        foreach ($tmp in @($stageDir, $backupDir)) {
+            if ($tmp -and (Test-Path -LiteralPath $tmp)) { Remove-Item -LiteralPath $tmp -Recurse -Force -ErrorAction SilentlyContinue }
+        }
     }
     Write-Host ""
-    Write-Ok "已收进 $projectRel：$($files.Count) 个文件 · $(Format-Size ([long]$scan.TotalBytes))"
-    Write-Host "    commit $head · tag $nameSlug"
+    Write-Ok "已$kind $projectRel（第 $version 版）：$($files.Count) 个文件 · $(Format-Size ([long]$scan.TotalBytes))"
+    Write-Host "    commit $head · tag $tag"
+    if ($prevManifest) { Write-Host "    改动：新增 $($added.Count) · 修改 $($modified.Count) · 删除 $($deleted.Count)" }
 
     if ($NoPush) { Write-Host "    （-NoPush：只收到本地）"; Write-Host ""; return }
 
@@ -596,16 +725,17 @@ function Invoke-Upload {
         $coords = Get-RemoteCoords
         if (-not $coords) { Fail '推上去了，但 origin 不是 GitHub 仓库，没法发 Release。' }
         $rr = Publish-Release -ReleaseSlug $nameSlug
-        if (-not $rr.Ok) { Fail "已经推上去了（commit $head），但 Release 没发成：$($rr.Message)。修好后运行：pwsh -File tools/maid.ps1 release $nameSlug" }
+        if (-not $rr.Ok) { Fail "已经推上去了（commit $head，tag $tag），但 Release 没发成：$($rr.Message)。修好后运行：pwsh -File tools/maid.ps1 release $nameSlug" }
         $tagUrl = [string]$rr.Url
         $releaseOk = $true
     }
 
     Write-Host ""
     Write-Host "  ── 回执 ─────────────────────────────"
-    Write-Host "  收进：$nameTitle"
-    Write-Host "  版本：$nameSlug（tag）"
+    Write-Host "  ${kind}：$nameTitle（第 $version 版）"
+    Write-Host "  版本：$tag（tag）"
     Write-Host "  提交：$head（署名 $signName）"
+    if ($prevManifest) { Write-Host "  改动：新增 $($added.Count) · 修改 $($modified.Count) · 删除 $($deleted.Count)" }
     Write-Host "  文件：$($files.Count) 个 · $(Format-Size ([long]$scan.TotalBytes))"
     $ex = @($scan.Excluded)
     if ($ex.Count -eq 0) { Write-Host "  略过：无" }
@@ -633,7 +763,20 @@ function Invoke-Push {
 function Invoke-Release {
     $relSlug = if ($Slug) { $Slug } else { $Path }
     if (-not $relSlug) { Fail 'release 要给版本名：pwsh -File tools/maid.ps1 release <slug>' }
-    $res = Publish-Release -ReleaseSlug $relSlug.Trim().ToLowerInvariant()
+    $relSlug = $relSlug.Trim().ToLowerInvariant()
+    $manifestPath = Join-Path $script:RepoRoot "maid/manifests/$relSlug.json"
+    if (-not (Test-Path -LiteralPath $manifestPath) -and $relSlug -match '^(.+)-v(\d+)$') {
+        $baseSlug = $Matches[1]
+        $wantVersion = [int]$Matches[2]
+        $baseManifestPath = Join-Path $script:RepoRoot "maid/manifests/$baseSlug.json"
+        if (Test-Path -LiteralPath $baseManifestPath) {
+            $bm = Get-Content -Raw -LiteralPath $baseManifestPath -Encoding utf8 | ConvertFrom-Json
+            $latestVersion = if ($bm.PSObject.Properties.Name -contains 'version' -and $null -ne $bm.version) { [int]$bm.version } else { 1 }
+            if ($wantVersion -ne $latestVersion) { Fail "release 只补发最新版（当前 v$latestVersion）；旧版的 Release 请到 GitHub 页面处理。" }
+            $relSlug = $baseSlug
+        }
+    }
+    $res = Publish-Release -ReleaseSlug $relSlug
     if (-not $res.Ok) { Fail $res.Message }
     Write-Ok "Release 就绪：$($res.Url)"
 }
@@ -645,7 +788,9 @@ function Invoke-List {
     Write-Host '  收纳间：'
     foreach ($m in $manifests) {
         $date = ([string]$m.packedAt).Substring(0, 10)
-        Write-Host ("    · $date  $($m.title)  [$($m.slug)]  $($m.totals.files) 个文件 · $(Format-Size ([long]$m.totals.bytes))")
+        $mv = 1
+        if ($m.PSObject.Properties.Name -contains 'version' -and $null -ne $m.version) { $mv = [int]$m.version }
+        Write-Host ("    · $date  $($m.title)  [$($m.slug)]  v$mv  $($m.totals.files) 个文件 · $(Format-Size ([long]$m.totals.bytes))")
     }
     Write-Host ''
 }

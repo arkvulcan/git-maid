@@ -1,5 +1,5 @@
 name: 项目委托单
-description: 把一个做完的项目交给洄汐，收进你自己的收纳间。填好后，把正文交给 DSH 里的女仆，并在会话里另告她本机文件夹位置。
+description: 把一个做完的项目——或它的第 2、第 3 小步——交给洄汐，收进你自己的收纳间。填好后，把正文交给 DSH 里的女仆，并在会话里另告她本机文件夹位置。
 title: "[委托] "
 body:
   - type: markdown
@@ -7,20 +7,20 @@ body:
       value: |
         > **这张单子不会自动触发任何东西。** 它是给 DSH（DeepSeek Harness）里的女仆看的委托记录：把正文贴进会话，再告诉她项目文件夹的本机路径，她才会 `scan`。
         >
+        > **分次交付**：同一个版本名可以分几次交——第一次「收进」v1，之后每次有真实改动（新增 / 修改 / 删除文件）再交一次，自动续收成 v2、v3……。今天建表、明天补内容、后天编文案，每次都用同一个版本名，不用改名。标题 / 说明留空就是沿用上一版；排除项、原片、署名每次按这次的来。一模一样的东西会被拒，不会出空 commit。
+        >
         > 请先 Fork 或 `connect` 到你自己的账号下再建单；这个公开仓库里的委托单不会被维护者执行。**不要把本地绝对路径、令牌、真实邮箱或隐私写进这里。**
   - type: input
     id: project_title
     attributes:
       label: 标题
-      description: 回执与 Release 上显示的名字。
+      description: 回执与 Release 上显示的名字。续收时留空就沿用上一版（第一次留空会用文件夹名）。
       placeholder: 我的第一个项目
-    validations:
-      required: true
   - type: input
     id: slug
     attributes:
       label: 版本名（slug）
-      description: 小写字母、数字、点、下划线、连字符，最长 80，以字母或数字开头；同一个收纳间里不能重复。
+      description: 小写字母、数字、点、下划线、连字符，最长 80，以字母或数字开头。同一个版本名可以续收：第一次收进 v1，之后有真实改动就自动续收成 v2、v3……；不要为续收改名。
       placeholder: 2026-12-25-my-first-project
     validations:
       required: true
@@ -28,8 +28,8 @@ body:
     id: notes
     attributes:
       label: 一句话说明（可选）
-      description: 会写进 manifest 与 Release 正文。这里的内容可能公开，别写隐私。
-      placeholder: 做完的第一版，可以公开。
+      description: 会写进 manifest 与 Release 正文。续收时留空就沿用上一版。这里的内容可能公开，别写隐私。
+      placeholder: 第 1 天：建表。
   - type: input
     id: exclude
     attributes:
