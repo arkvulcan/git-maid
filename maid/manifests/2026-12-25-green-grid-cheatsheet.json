@@ -1,34 +1,40 @@
 {
   "schema": 2,
   "slug": "2026-12-25-green-grid-cheatsheet",
-  "version": 1,
-  "tag": "2026-12-25-green-grid-cheatsheet-v1",
-  "kind": "收进",
+  "version": 2,
+  "tag": "2026-12-25-green-grid-cheatsheet-v2",
+  "kind": "续收",
   "title": "GitHub 绿格子小抄",
-  "packedAt": "2026-12-25T13:28:27Z",
+  "packedAt": "2026-12-25T13:48:46Z",
   "packedBy": "洄汐",
-  "notes": "第 1 天：建表——什么算贡献。",
+  "notes": "第 2 天：上手实操。",
   "totals": {
-    "files": 2,
-    "bytes": 7230
+    "files": 3,
+    "bytes": 31517
   },
   "changes": {
-    "added": 2,
-    "modified": 0,
+    "added": 1,
+    "modified": 1,
     "deleted": 0,
     "addedPaths": [
-      "README.md",
-      "what-counts.md"
+      "hands-on.md"
     ],
-    "modifiedPaths": [],
+    "modifiedPaths": [
+      "README.md"
+    ],
     "deletedPaths": []
   },
   "excluded": [],
   "files": [
     {
+      "path": "hands-on.md",
+      "bytes": 23966,
+      "sha256": "a21fef674a6bc9647dd807a410ca535494dc448e494004a6eb372c23aeb1c53e"
+    },
+    {
       "path": "README.md",
-      "bytes": 567,
-      "sha256": "1402877c83ec79b316ab6c6f663092a6377ca1b06ddc9e449b509745eb3fb201"
+      "bytes": 888,
+      "sha256": "3ddd49a7cc8c3551eb57ef3f244f468c7dd958103f2e0501d6d8eaa80c3ab23a"
     },
     {
       "path": "what-counts.md",

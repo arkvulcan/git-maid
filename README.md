@@ -33,7 +33,7 @@ An intake mode for DeepSeek Harness (DSH): hand a local folder to the agent, and
 <!-- MAID:INDEX:START -->
 | 最近收进 | 项目 | 文件 | 大小 | 版本 |
 |---|---|---:|---:|---|
-| 2026-12-25 | [GitHub 绿格子小抄](projects/2026-12-25-green-grid-cheatsheet/) | 2 | 7.1 KiB | v1 · `2026-12-25-green-grid-cheatsheet-v1` |
+| 2026-12-25 | [GitHub 绿格子小抄](projects/2026-12-25-green-grid-cheatsheet/) | 3 | 30.8 KiB | v2 · `2026-12-25-green-grid-cheatsheet-v2` |
 <!-- MAID:INDEX:END -->
 
 ## 怎么唤醒她
