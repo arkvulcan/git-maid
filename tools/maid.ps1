@@ -73,6 +73,14 @@ function Format-Size([long]$Bytes) {
     return ([double]$Bytes / 1073741824).ToString('0.00', $script:Inv) + ' GiB'
 }
 
+# PowerShell 7.6 的 ConvertFrom-Json 会把 ISO 时间读成 DateTime；统一还原成 UTC 时间再格式化。
+function Get-ManifestDate($Manifest) {
+    $v = $Manifest.packedAt
+    if ($v -is [DateTime]) { return $v.ToUniversalTime() }
+    try { return [DateTime]::Parse([string]$v, $script:Inv, [System.Globalization.DateTimeStyles]::RoundtripKind).ToUniversalTime() }
+    catch { return [DateTime]::MinValue }
+}
+
 function Get-RelPath([string]$Root, [string]$Full) {
     return ([System.IO.Path]::GetRelativePath($Root, $Full) -replace '\\', '/')
 }
@@ -261,14 +269,14 @@ function Update-ReadmeIndex {
     $s = $text.IndexOf($startTag)
     $e = $text.IndexOf($endTag)
     if ($s -lt 0 -or $e -lt 0 -or $e -lt $s) { throw 'README.md 找不到 MAID:INDEX 标记' }
-    $manifests = @(Get-ManifestFiles | Sort-Object { [string]$_.packedAt } -Descending)
+    $manifests = @(Get-ManifestFiles | Sort-Object { Get-ManifestDate $_ } -Descending)
     $lines = [System.Collections.Generic.List[string]]::new()
     $lines.Add($startTag)
     $lines.Add('| 最近收进 | 项目 | 文件 | 大小 | 版本 |')
     $lines.Add('|---|---|---:|---:|---|')
     if ($manifests.Count -eq 0) { $lines.Add('| — | *收纳间还空着，等第一件东西。* | — | — | — |') }
     foreach ($m in $manifests) {
-        $date = ([string]$m.packedAt).Substring(0, 10)
+        $date = (Get-ManifestDate $m).ToString('yyyy-MM-dd', $script:Inv)
         $t = ([string]$m.title).Replace('|', '\|').Replace('[', '\[').Replace(']', '\]')
         $mv = 1
         if ($m.PSObject.Properties.Name -contains 'version' -and $null -ne $m.version) { $mv = [int]$m.version }
@@ -376,7 +384,7 @@ function New-ReleaseNotes($Manifest) {
         $lines += "- 改动：新增 $($m.changes.added) · 修改 $($m.changes.modified) · 删除 $($m.changes.deleted)"
     }
     $lines += "- 清点：$($m.totals.files) 个文件 · $(Format-Size ([long]$m.totals.bytes))"
-    $lines += "- 时间：$($m.packedAt)（UTC）"
+    $lines += "- 时间：$((Get-ManifestDate $m).ToString('yyyy-MM-ddTHH:mm:ssZ', $script:Inv))（UTC）"
     $ex = @($m.excluded)
     if ($ex.Count -gt 0) {
         $by = @($ex | Group-Object reason | ForEach-Object { "$($_.Name) $($_.Count) 项" }) -join '；'
@@ -422,6 +430,15 @@ function Publish-Release {
             $release = Invoke-GitHubApi -Method GET -Uri "$apiBase/releases/tags/$([uri]::EscapeDataString($tag))" -Token $tokenInfo.Token
         } catch {
             return [pscustomobject]@{ Ok = $false; Message = "建 Release 失败：$($e0.Message)" }
+        }
+    }
+    if (-not $created) {
+        try {
+            $release = Invoke-GitHubApi -Method PATCH -Uri "$apiBase/releases/$($release.id)" -Token $tokenInfo.Token -Body ([ordered]@{ name = $body['name']; body = $body['body'] })
+            Write-Host '  Release 说明已刷新'
+        } catch {
+            $eu = Get-GitHubErrorInfo $_
+            Write-Host "  （Release 已存在，说明没刷新：$($eu.Message)）" -ForegroundColor Yellow
         }
     }
     Write-Host "  Release：$($release.html_url)"
@@ -782,12 +799,12 @@ function Invoke-Release {
 }
 
 function Invoke-List {
-    $manifests = @(Get-ManifestFiles | Sort-Object { [string]$_.packedAt } -Descending)
+    $manifests = @(Get-ManifestFiles | Sort-Object { Get-ManifestDate $_ } -Descending)
     if ($manifests.Count -eq 0) { Write-Host '  收纳间还空着。'; return }
     Write-Host ''
     Write-Host '  收纳间：'
     foreach ($m in $manifests) {
-        $date = ([string]$m.packedAt).Substring(0, 10)
+        $date = (Get-ManifestDate $m).ToString('yyyy-MM-dd', $script:Inv)
         $mv = 1
         if ($m.PSObject.Properties.Name -contains 'version' -and $null -ne $m.version) { $mv = [int]$m.version }
         Write-Host ("    · $date  $($m.title)  [$($m.slug)]  v$mv  $($m.totals.files) 个文件 · $(Format-Size ([long]$m.totals.bytes))")

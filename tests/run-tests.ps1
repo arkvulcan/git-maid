@@ -121,6 +121,7 @@ try {
     Assert-True ($remoteTags.Text -match '2026-12-25-hello-v1') 'v1 tag 也推到了远端'
     $readme = Get-Content -Raw -LiteralPath (Join-Path $script:workRepo 'README.md') -Encoding utf8
     Assert-True ($readme -match '2026-12-25-hello') 'README 目录出现新项目'
+    Assert-True ($readme -match '\| \d{4}-\d{2}-\d{2} \| \[测试 · 你好\]') 'README 目录日期是 ISO 格式'
     Assert-True ($readme -match '还空着' -eq $false) 'README 空占位行被替掉'
     $st = Git-At $script:workRepo @('status', '--porcelain')
     Assert-True ($st.Text -eq '') 'upload 后工作树干净'
@@ -130,6 +131,7 @@ try {
     if ($chk.Code -ne 0) { Write-Host $chk.Text }
     $lst = Run-Maid @('list')
     Assert-True ($lst.Text -match '测试 · 你好') 'list 列出项目'
+    Assert-True ($lst.Text -match '\d{4}-\d{2}-\d{2}\s+测试 · 你好') 'list 日期是 ISO 格式'
 
     Write-Host "== 情景二：同一 slug 一模一样再交，被拒且不出提交 =="
     $preDupHead = (Git-At $script:workRepo @('rev-parse', 'HEAD')).Text
